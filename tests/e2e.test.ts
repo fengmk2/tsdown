@@ -1225,9 +1225,17 @@ test('workspace packages share the root config function', async (context) => {
   const files = {
     'package.json': JSON.stringify({ name: 'workspace-root' }),
     'tsdown.config.ts': `
+      let name
+      const packageName = {
+        name: 'package-name',
+        tsdownConfigResolved(config) {
+          name = config.name
+        },
+        transform: (code) => code.replace('original', 'original-' + name),
+      }
       export default ({ cwd }, { rootConfig }) =>
         rootConfig
-          ? { cwd, entry: ['src/main.ts'] }
+          ? { cwd, entry: ['src/main.ts'], plugins: [packageName] }
           : {
               workspace: {
                 include: ['packages/*'],
@@ -1236,14 +1244,17 @@ test('workspace packages share the root config function', async (context) => {
             }
     `,
     'packages/foo/package.json': JSON.stringify({ name: 'foo' }),
-    'packages/foo/src/main.ts': `export default 'foo'`,
+    'packages/foo/src/main.ts': `export default 'original'`,
     'packages/bar/package.json': JSON.stringify({ name: 'bar' }),
-    'packages/bar/src/main.ts': `export default 'bar'`,
+    'packages/bar/src/main.ts': `export default 'original'`,
   }
-  const { outputFiles } = await testBuild({
+  const { outputFiles, fileMap } = await testBuild({
     context,
     files,
-    options: { config: true, entry: undefined },
+    // vitest caches modules that the native loader imports, so a native
+    // loader would give both packages one module. `unrun` loads the file
+    // again, as the native loader does outside vitest.
+    options: { config: true, configLoader: 'unrun', entry: undefined },
     expectDir: '..',
     expectPattern: '**/dist',
   })
@@ -1251,6 +1262,10 @@ test('workspace packages share the root config function', async (context) => {
     'packages/bar/dist/main.mjs',
     'packages/foo/dist/main.mjs',
   ])
+  // Each package loads the config file again, so each package has its own
+  // plugin state.
+  expect(fileMap['packages/bar/dist/main.mjs']).toContain('"original-bar"')
+  expect(fileMap['packages/foo/dist/main.mjs']).toContain('"original-foo"')
 })
 
 test('workspace root package from the root config function', async (context) => {
@@ -1289,6 +1304,45 @@ test('workspace root package from the root config function', async (context) => 
   // plugin, which must not run twice.
   expect(fileMap['dist/main.mjs']).toContain('"original-suffix"')
   expect(fileMap['packages/foo/dist/main.mjs']).toContain('"original-suffix"')
+})
+
+test('workspace root plugin adds a plugin to one package', async (context) => {
+  const files = {
+    'package.json': JSON.stringify({ name: 'workspace-root' }),
+    'src/main.ts': `export default 'original'`,
+    'tsdown.config.ts': `
+      export default {
+        workspace: ['.', 'packages/*'],
+        entry: ['src/main.ts'],
+        plugins: [
+          {
+            name: 'root-only',
+            tsdownConfig(config) {
+              if (config.cwd.endsWith('foo')) return
+              config.plugins.push({
+                name: 'suffix',
+                transform: (code) => code.replace('original', 'original-root'),
+              })
+            },
+          },
+        ],
+      }
+    `,
+    'packages/foo/package.json': JSON.stringify({ name: 'foo' }),
+    'packages/foo/src/main.ts': `export default 'original'`,
+  }
+  const { outputFiles, fileMap } = await testBuild({
+    context,
+    files,
+    options: { config: true, entry: undefined },
+    expectDir: '..',
+    expectPattern: '**/dist',
+  })
+  expect(outputFiles).toEqual(['dist/main.mjs', 'packages/foo/dist/main.mjs'])
+  // Each package has its own plugins array, so the plugin that the hook
+  // pushes for the root package does not reach `foo`.
+  expect(fileMap['dist/main.mjs']).toContain('"original-root"')
+  expect(fileMap['packages/foo/dist/main.mjs']).toContain('"original"')
 })
 
 test('workspace option with `config: false`', async (context) => {

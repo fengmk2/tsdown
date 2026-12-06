@@ -132,7 +132,9 @@ export async function resolveWorkspace(
           // must not inherit the root `cwd`.
           mergeConfig(normalized, {
             ...config,
-            plugins: removePlugins(config.plugins, rootPlugins),
+            // An array here makes `mergeConfig` create a new plugins array for
+            // each package, because a `tsdownConfig` hook can push to it.
+            plugins: [removePlugins(config.plugins, rootPlugins)],
             cwd: config.cwd ? path.resolve(cwd, config.cwd) : cwd,
           }),
         )

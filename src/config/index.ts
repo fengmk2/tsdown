@@ -53,9 +53,20 @@ export async function resolveConfig(
         const { configs: workspaceConfigs, deps: workspaceDeps } =
           await resolveWorkspace(rootConfig, inlineConfig, context, {
             deps: rootDeps,
-            // The root package can find the root config file again.
-            loadConfig: (inlineConfig, context) =>
-              loadConfigFile(inlineConfig, context, inlineConfig.cwd, root),
+            loadConfig(inlineConfig, context) {
+              // The root package can find the root config file again and
+              // reuse its export. Other packages that select the file load it
+              // again, so each one gets its own plugin instances.
+              const isRoot =
+                path.resolve(inlineConfig.cwd!) ===
+                path.resolve(context.rootConfig?.cwd || '.')
+              return loadConfigFile(
+                inlineConfig,
+                context,
+                inlineConfig.cwd,
+                isRoot ? root : undefined,
+              )
+            },
           })
         debug('workspace configs %O', workspaceConfigs)
 

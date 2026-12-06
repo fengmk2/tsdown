@@ -2,7 +2,7 @@
 
 ```mjs
 // src/main.ts
-var main_default = "bar";
+var main_default = "original-bar";
 export { main_default as default };
 
 ```
@@ -11,7 +11,7 @@ export { main_default as default };
 
 ```mjs
 // src/main.ts
-var main_default = "foo";
+var main_default = "original-foo";
 export { main_default as default };
 
 ```

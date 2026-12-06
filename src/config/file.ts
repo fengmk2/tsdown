@@ -76,8 +76,8 @@ export interface LoadedConfigFile {
 
 /**
  * Loads the tsdown config file. For a workspace package, `workspace` is the
- * package directory, and the search for the file stops there. `root` is the
- * loaded root config file of the workspace.
+ * package directory, and the search for the file stops there. For the root
+ * package, `root` is the loaded root config file of the workspace.
  */
 export async function loadConfigFile(
   inlineConfig: InlineConfig,
@@ -138,9 +138,9 @@ export async function loadConfigFile(
   let file: string | undefined
   let deps: Set<string> | undefined
   if (found && root?.file && path.resolve(found) === path.resolve(root.file)) {
-    // A workspace package found the root config file. Reuse its export, and
-    // do not load the file again. A static config is the root config itself,
-    // and a config function runs again with the package context.
+    // The root package found the root config file. Reuse its export, and do
+    // not load the file again. A static config is the root config itself, and
+    // a config function runs again with the package context.
     debug('reuse the root config file %s', found)
     if (typeof root.exported !== 'function') return { configs: [{}] }
     file = root.file
