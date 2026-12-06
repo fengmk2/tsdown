@@ -5,6 +5,7 @@ import { glob } from 'tinyglobby'
 import { slash } from '../utils/general.ts'
 import { loadConfigFile } from './file.ts'
 import { mergeConfig } from './options.ts'
+import type { TsdownPluginOption } from '../features/plugin.ts'
 import type { Awaitable } from '../utils/types.ts'
 import type { InlineConfig, UserConfig, UserConfigFnContext } from './types.ts'
 
@@ -33,11 +34,6 @@ export type WorkspaceConfigLoader = (
 ) => Awaitable<{ configs: UserConfig[]; deps?: Set<string> }>
 
 export interface ResolveWorkspaceOptions {
-  /**
-   * The root config file. The default loader does not load it again for the
-   * root package.
-   */
-  configFile?: string
   /** The files that the root config depends on, for watch mode. */
   deps?: Set<string>
   /**
@@ -61,10 +57,9 @@ export async function resolveWorkspace(
   options: ResolveWorkspaceOptions = {},
 ): Promise<{ configs: UserConfig[]; deps: Set<string> }> {
   const {
-    configFile,
     deps: rootDeps,
     loadConfig = (inlineConfig, context) =>
-      loadConfigFile(inlineConfig, context, inlineConfig.cwd, configFile),
+      loadConfigFile(inlineConfig, context, inlineConfig.cwd),
   } = options
   const normalized = mergeConfig(config, inlineConfig)
   const rootCwd = normalized.cwd || process.cwd()
@@ -116,6 +111,9 @@ export async function resolveWorkspace(
   }
 
   context = { ...context, rootConfig: normalized }
+  // A package config can return a plugin of the root config again, as a root
+  // config function does for the root package. The plugin must run once.
+  const rootPlugins = collectPlugins(normalized.plugins)
   const configs = (
     await Promise.all(
       packages.map(async (cwd) => {
@@ -134,6 +132,7 @@ export async function resolveWorkspace(
           // must not inherit the root `cwd`.
           mergeConfig(normalized, {
             ...config,
+            plugins: removePlugins(config.plugins, rootPlugins),
             cwd: config.cwd ? path.resolve(cwd, config.cwd) : cwd,
           }),
         )
@@ -142,4 +141,26 @@ export async function resolveWorkspace(
   ).flat()
 
   return { configs, deps }
+}
+
+function collectPlugins(
+  plugins: TsdownPluginOption,
+  found: Set<unknown> = new Set(),
+): Set<unknown> {
+  if (!plugins) return found
+  found.add(plugins)
+  if (Array.isArray(plugins)) {
+    for (const plugin of plugins) collectPlugins(plugin, found)
+  }
+  return found
+}
+
+function removePlugins(
+  plugins: TsdownPluginOption,
+  known: Set<unknown>,
+): TsdownPluginOption {
+  if (!plugins || known.has(plugins)) return
+  return Array.isArray(plugins)
+    ? plugins.map((plugin) => removePlugins(plugin, known))
+    : plugins
 }

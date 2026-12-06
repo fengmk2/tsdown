@@ -1221,6 +1221,76 @@ test('workspace root package with its own config file', async (context) => {
   )
 })
 
+test('workspace packages share the root config function', async (context) => {
+  const files = {
+    'package.json': JSON.stringify({ name: 'workspace-root' }),
+    'tsdown.config.ts': `
+      export default ({ cwd }, { rootConfig }) =>
+        rootConfig
+          ? { cwd, entry: ['src/main.ts'] }
+          : {
+              workspace: {
+                include: ['packages/*'],
+                config: './tsdown.config.ts',
+              },
+            }
+    `,
+    'packages/foo/package.json': JSON.stringify({ name: 'foo' }),
+    'packages/foo/src/main.ts': `export default 'foo'`,
+    'packages/bar/package.json': JSON.stringify({ name: 'bar' }),
+    'packages/bar/src/main.ts': `export default 'bar'`,
+  }
+  const { outputFiles } = await testBuild({
+    context,
+    files,
+    options: { config: true, entry: undefined },
+    expectDir: '..',
+    expectPattern: '**/dist',
+  })
+  expect(outputFiles).toEqual([
+    'packages/bar/dist/main.mjs',
+    'packages/foo/dist/main.mjs',
+  ])
+})
+
+test('workspace root package from the root config function', async (context) => {
+  const files = {
+    'package.json': JSON.stringify({ name: 'workspace-root' }),
+    'src/main.ts': `export default 'original'`,
+    'tsdown.config.ts': `
+      const suffix = {
+        name: 'suffix',
+        transform: (code) => code.replace('original', 'original-suffix'),
+      }
+      export default (_, { rootConfig }) => ({
+        plugins: [suffix],
+        ...(rootConfig
+          ? { entry: ['src/main.ts'] }
+          : { workspace: ['.', 'packages/*'] }),
+      })
+    `,
+    'packages/foo/package.json': JSON.stringify({ name: 'foo' }),
+    'packages/foo/src/main.ts': `export default 'original'`,
+    'packages/foo/tsdown.config.ts': `
+      export default {
+        entry: ['src/main.ts'],
+      }
+    `,
+  }
+  const { outputFiles, fileMap } = await testBuild({
+    context,
+    files,
+    options: { config: true, entry: undefined },
+    expectDir: '..',
+    expectPattern: '**/dist',
+  })
+  expect(outputFiles).toEqual(['dist/main.mjs', 'packages/foo/dist/main.mjs'])
+  // The root package calls the config function again and gets the same
+  // plugin, which must not run twice.
+  expect(fileMap['dist/main.mjs']).toContain('"original-suffix"')
+  expect(fileMap['packages/foo/dist/main.mjs']).toContain('"original-suffix"')
+})
+
 test('workspace option with `config: false`', async (context) => {
   const files = {
     'package.json': JSON.stringify({ name: 'workspace' }),

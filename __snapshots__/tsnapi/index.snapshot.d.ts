@@ -100,7 +100,6 @@ export interface ResolvedDepsConfig extends Pick<DepsConfig, "neverBundle" | "re
   dts: Pick<ResolvedDepsConfig, "alwaysBundle" | "neverBundle">;
 }
 export interface ResolveWorkspaceOptions {
-  configFile?: string;
   deps?: Set<string>;
   loadConfig?: WorkspaceConfigLoader;
 }

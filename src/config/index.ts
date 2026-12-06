@@ -42,11 +42,8 @@ export async function resolveConfig(
     ci: isInCI(),
     watch,
   }
-  const {
-    configs: rootConfigs,
-    deps: rootDeps,
-    file: rootFile,
-  } = await loadConfigFile(inlineConfig, context)
+  const root = await loadConfigFile(inlineConfig, context)
+  const { configs: rootConfigs, deps: rootDeps } = root
   const globalDeps = new Set<string>(rootDeps)
   const runBuild = createConcurrencyExecutor(inlineConfig.concurrency)
 
@@ -55,8 +52,10 @@ export async function resolveConfig(
       rootConfigs.map(async (rootConfig): Promise<ResolvedConfig[]> => {
         const { configs: workspaceConfigs, deps: workspaceDeps } =
           await resolveWorkspace(rootConfig, inlineConfig, context, {
-            configFile: rootFile,
             deps: rootDeps,
+            // The root package can find the root config file again.
+            loadConfig: (inlineConfig, context) =>
+              loadConfigFile(inlineConfig, context, inlineConfig.cwd, root),
           })
         debug('workspace configs %O', workspaceConfigs)
 
