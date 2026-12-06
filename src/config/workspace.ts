@@ -92,7 +92,14 @@ export async function resolveWorkspace(
           cwd,
         )
         workspaceDeps?.forEach((dep) => deps.add(dep))
-        return configs.map((config) => mergeConfig(normalized, config))
+        return configs.map((config) =>
+          // A package config without `cwd`, as with `workspace.config: false`,
+          // must not inherit the root `cwd`.
+          mergeConfig(normalized, {
+            ...config,
+            cwd: config.cwd ? path.resolve(cwd, config.cwd) : cwd,
+          }),
+        )
       }),
     )
   ).flat()
