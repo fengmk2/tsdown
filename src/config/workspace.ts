@@ -5,6 +5,7 @@ import { glob } from 'tinyglobby'
 import { slash } from '../utils/general.ts'
 import { loadConfigFile } from './file.ts'
 import { mergeConfig } from './options.ts'
+import type { Awaitable } from '../utils/types.ts'
 import type { InlineConfig, UserConfig, UserConfigFnContext } from './types.ts'
 
 const debug = createDebug('tsdown:config:workspace')
@@ -16,11 +17,34 @@ const DEFAULT_EXCLUDE_WORKSPACE = [
   '**/t?(e)mp/**',
 ]
 
+/**
+ * Loads the configs of one workspace package. `inlineConfig.cwd` is the
+ * package directory, and `inlineConfig.config` is the `workspace.config`
+ * option. A config without `cwd` builds in the package directory. Return
+ * `[{}]` to build the package with the root config only, or `[]` to skip it.
+ */
+export type WorkspaceConfigLoader = (
+  inlineConfig: InlineConfig,
+  context: UserConfigFnContext,
+) => Awaitable<{ configs: UserConfig[]; deps?: Set<string> }>
+
+const loadPackageConfigFile: WorkspaceConfigLoader = (inlineConfig, context) =>
+  loadConfigFile(inlineConfig, context, inlineConfig.cwd)
+
+/**
+ * Expand the `workspace` option into one user config per package config.
+ * Each package config merges over the root config. `loadConfig` reads the
+ * configs of a package, and reads its tsdown config file by default.
+ *
+ * **Internal API, not for public use**
+ * @private
+ */
 export async function resolveWorkspace(
   config: UserConfig,
   inlineConfig: InlineConfig,
   context: UserConfigFnContext,
   rootDeps?: Set<string>,
+  loadConfig: WorkspaceConfigLoader = loadPackageConfigFile,
 ): Promise<{ configs: UserConfig[]; deps: Set<string> }> {
   const normalized = mergeConfig(config, inlineConfig)
   const rootCwd = normalized.cwd || process.cwd()
@@ -82,14 +106,13 @@ export async function resolveWorkspace(
         if (path.resolve(cwd) === rootDir) return [normalized]
 
         debug('loading workspace config %s', cwd)
-        const { configs, deps: workspaceDeps } = await loadConfigFile(
+        const { configs, deps: workspaceDeps } = await loadConfig(
           {
             ...inlineConfig,
             config: workspaceConfig,
             cwd,
           },
           context,
-          cwd,
         )
         workspaceDeps?.forEach((dep) => deps.add(dep))
         return configs.map((config) =>

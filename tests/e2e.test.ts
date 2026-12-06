@@ -7,6 +7,7 @@ import {
   type InlineConfig,
   type UserConfig,
 } from '../src/config/index.ts'
+import { resolveWorkspace } from '../src/index.ts'
 import { slash } from '../src/utils/general.ts'
 import { createLogger, globalLogger } from '../src/utils/logger.ts'
 import { chdir, testBuild, writeFixtures } from './utils.ts'
@@ -1169,6 +1170,54 @@ test('workspace option with `config: false`', async (context) => {
     'packages/bar/dist/index.mjs',
     'packages/foo/dist/index.mjs',
   ])
+})
+
+test('workspace with a custom package config loader', async (context) => {
+  const { testDir } = await writeFixtures(context, {
+    'package.json': JSON.stringify({ name: 'workspace' }),
+    'packages/foo/package.json': JSON.stringify({ name: 'foo' }),
+    'packages/foo/tsdown.config.ts': `
+      export default {
+        entry: ['src/ignored.ts'],
+      }
+    `,
+    'packages/bar/package.json': JSON.stringify({ name: 'bar' }),
+  })
+  const relative = (cwd = '') => slash(path.relative(testDir, cwd))
+
+  const loaded: string[] = []
+  const { configs, deps } = await resolveWorkspace(
+    {
+      cwd: testDir,
+      entry: ['src/index.ts'],
+      workspace: ['.', 'packages/*'],
+    },
+    {},
+    { ci: false, watch },
+    new Set(['root.config.ts']),
+    (inlineConfig) => {
+      const cwd = relative(inlineConfig.cwd)
+      loaded.push(cwd)
+      if (cwd === 'packages/bar') return { configs: [] }
+      return {
+        configs: [{ entry: ['src/main.ts'] }],
+        deps: new Set([`${cwd}/package.config.ts`]),
+      }
+    },
+  )
+
+  // The root package uses the root config and does not call the loader.
+  expect(loaded.toSorted()).toEqual(['packages/bar', 'packages/foo'])
+  const resolved = configs
+    .map((config) => [relative(config.cwd), config.entry])
+    .toSorted()
+  expect(resolved).toEqual([
+    ['', ['src/index.ts']],
+    ['packages/foo', ['src/main.ts']],
+  ])
+  expect(deps).toEqual(
+    new Set(['root.config.ts', 'packages/foo/package.config.ts']),
+  )
 })
 
 test('inline concurrency limits Rolldown builds', async (context) => {
