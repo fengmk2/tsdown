@@ -7,6 +7,7 @@ import {
   type InlineConfig,
   type UserConfig,
 } from '../src/config/index.ts'
+import { resolveWorkspace } from '../src/index.ts'
 import { slash } from '../src/utils/general.ts'
 import { createLogger, globalLogger } from '../src/utils/logger.ts'
 import { chdir, testBuild, writeFixtures } from './utils.ts'
@@ -1108,6 +1109,115 @@ test('workspace option', async (context) => {
     expectDir: '..',
     expectPattern: '**/dist',
   })
+})
+
+test('workspace includes the root package', async (context) => {
+  const files = {
+    'package.json': JSON.stringify({ name: 'workspace-root' }),
+    'src/index.ts': `export default 'original'`,
+    'tsdown.config.ts': `
+      export default {
+        workspace: ['.', 'packages/*'],
+        entry: ['src/index.ts'],
+        plugins: [
+          {
+            name: 'suffix',
+            transform: (code) => code.replace('original', 'original-suffix'),
+          },
+        ],
+      }
+    `,
+    'packages/foo/src/index.ts': `export default 'original'`,
+    'packages/foo/package.json': JSON.stringify({ name: 'foo' }),
+  }
+  const { fileMap } = await testBuild({
+    context,
+    files,
+    options: { config: true, entry: undefined },
+    expectDir: '..',
+    expectPattern: '**/dist',
+  })
+  // The root config is the base of every package config, so the root package
+  // must not load it a second time and run its plugins twice.
+  expect(fileMap['dist/index.mjs']).toContain('"original-suffix"')
+  expect(fileMap['packages/foo/dist/index.mjs']).toContain('"original-suffix"')
+})
+
+test('workspace option with `config: false`', async (context) => {
+  const files = {
+    'package.json': JSON.stringify({ name: 'workspace' }),
+    'packages/foo/src/index.ts': `export default 10`,
+    'packages/foo/package.json': JSON.stringify({ name: 'foo' }),
+    'packages/bar/src/index.ts': `export default 12`,
+    'packages/bar/package.json': JSON.stringify({ name: 'bar' }),
+    'packages/bar/tsdown.config.ts': `
+      export default {
+        entry: ['src/missing.ts'],
+      }
+    `,
+  }
+  const { outputFiles } = await testBuild({
+    context,
+    files,
+    options: {
+      workspace: { include: ['packages/*'], config: false },
+      entry: ['src/index.ts'],
+    },
+    expectDir: '..',
+    expectPattern: '**/dist',
+  })
+  expect(outputFiles).toEqual([
+    'packages/bar/dist/index.mjs',
+    'packages/foo/dist/index.mjs',
+  ])
+})
+
+test('workspace with a custom package config loader', async (context) => {
+  const { testDir } = await writeFixtures(context, {
+    'package.json': JSON.stringify({ name: 'workspace' }),
+    'packages/foo/package.json': JSON.stringify({ name: 'foo' }),
+    'packages/foo/tsdown.config.ts': `
+      export default {
+        entry: ['src/ignored.ts'],
+      }
+    `,
+    'packages/bar/package.json': JSON.stringify({ name: 'bar' }),
+  })
+  const relative = (cwd = '') => slash(path.relative(testDir, cwd))
+
+  const loaded: string[] = []
+  const { configs, deps } = await resolveWorkspace(
+    {
+      cwd: testDir,
+      entry: ['src/index.ts'],
+      workspace: ['.', 'packages/*'],
+    },
+    {},
+    { ci: false, watch },
+    new Set(['root.config.ts']),
+    (inlineConfig) => {
+      const cwd = relative(inlineConfig.cwd)
+      loaded.push(cwd)
+      if (cwd === 'packages/bar') return { configs: [] }
+      return {
+        configs: [{ entry: ['src/main.ts'] }],
+        deps: new Set([`${cwd}/package.config.ts`]),
+      }
+    },
+  )
+
+  // The root package uses the root config and does not call the loader.
+  expect(loaded.toSorted()).toEqual(['packages/bar', 'packages/foo'])
+  const resolved = configs
+    .map((config) => [relative(config.cwd), config.entry])
+    .toSorted()
+  expect(resolved).toEqual([
+    ['', ['src/index.ts']],
+    ['packages/foo', ['src/main.ts']],
+  ])
+  expect(deps).toEqual(
+    new Set(['root.config.ts', 'packages/foo/package.config.ts']),
+  )
 })
 
 test('inline concurrency limits Rolldown builds', async (context) => {
