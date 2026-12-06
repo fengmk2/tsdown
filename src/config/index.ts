@@ -9,6 +9,7 @@ import { resolveWorkspace } from './workspace.ts'
 import type {
   InlineConfig,
   ResolvedConfig,
+  UserConfig,
   UserConfigFnContext,
 } from './types.ts'
 
@@ -58,7 +59,7 @@ export async function resolveConfig(
         const configs = (
           await Promise.all(
             workspaceConfigs
-              .filter((config) => !config.workspace || config.entry)
+              .filter((config) => !config.workspace || hasEntry(config))
               .map((config) =>
                 resolveUserConfig(
                   config,
@@ -92,4 +93,17 @@ export async function resolveConfig(
   }
 
   return { configs, deps: globalDeps }
+}
+
+/**
+ * Whether the config sets `entry` at the top level or for one format, as in
+ * `format: { esm: { entry: ['src/main.ts'] } }`.
+ */
+function hasEntry({ entry, format }: UserConfig): boolean {
+  if (entry) return true
+  return (
+    typeof format === 'object' &&
+    !Array.isArray(format) &&
+    Object.values(format).some((config) => config?.entry)
+  )
 }
