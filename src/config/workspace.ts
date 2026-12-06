@@ -72,9 +72,15 @@ export async function resolveWorkspace(
   }
 
   context = { ...context, rootConfig: normalized }
+  const rootDir = path.resolve(rootCwd)
   const configs = (
     await Promise.all(
       packages.map(async (cwd) => {
+        // The root config is the base of every package config. Loading it
+        // again for the root package would merge it with itself and run each
+        // root plugin twice.
+        if (path.resolve(cwd) === rootDir) return [normalized]
+
         debug('loading workspace config %s', cwd)
         const { configs, deps: workspaceDeps } = await loadConfigFile(
           {
