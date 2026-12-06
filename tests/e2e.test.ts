@@ -1084,6 +1084,37 @@ test('loader option', async (context) => {
   })
 })
 
+test('workspace package with an entry for one format', async (context) => {
+  const files = {
+    'package.json': JSON.stringify({ name: 'workspace' }),
+    'packages/foo/src/main.ts': `export default 10`,
+    'packages/foo/package.json': JSON.stringify({ name: 'foo' }),
+    'packages/foo/tsdown.config.ts': `
+      export default {
+        format: { esm: { entry: ['src/main.ts'] } },
+      }
+    `,
+    'packages/bar/index.ts': `export default 12`,
+    'packages/bar/package.json': JSON.stringify({ name: 'bar' }),
+    'packages/bar/tsdown.config.ts': `
+      export default {
+        entry: ['index.ts'],
+      }
+    `,
+  }
+  const { outputFiles } = await testBuild({
+    context,
+    files,
+    options: { workspace: true, entry: undefined },
+    expectDir: '..',
+    expectPattern: '**/dist',
+  })
+  expect(outputFiles).toEqual([
+    'packages/bar/dist/index.mjs',
+    'packages/foo/dist/main.mjs',
+  ])
+})
+
 test('workspace option', async (context) => {
   const files = {
     'package.json': JSON.stringify({ name: 'workspace' }),
