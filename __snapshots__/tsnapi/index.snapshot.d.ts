@@ -222,6 +222,7 @@ export type ChunkAddonFunction = (_: {
   fileName: string;
 }) => ChunkAddonObject | string | undefined;
 export type CIOption = "ci-only" | "local-only";
+export type ConcurrencyExecutor = <T>(_: () => Promise<T>) => Promise<T>;
 export type CopyOptions = Arrayable<string | CopyEntry>;
 export type CopyOptionsFn = (_: ResolvedConfig) => Awaitable<CopyOptions>;
 export type Format = ModuleFormat;
@@ -268,11 +269,16 @@ export type UserConfigFn = (_: InlineConfig, _: UserConfigFnContext) => Awaitabl
 export type WithEnabled<T> = boolean | undefined | CIOption | (T & {
   enabled?: boolean | CIOption;
 });
+export type WorkspaceConfigLoader = (_: InlineConfig, _: UserConfigFnContext) => Awaitable<{
+  configs: UserConfig[];
+  deps?: Set<string>;
+}>;
 // #endregion
 
 // #region Functions
 export declare function build(_?: InlineConfig): Promise<TsdownHandle>;
 export declare function buildWithConfigs(_: ResolvedConfig[], _: Set<string>, _: () => Promise<TsdownHandle>): Promise<TsdownHandle>;
+export declare function createConcurrencyExecutor(_?: number): ConcurrencyExecutor;
 export declare function defineConfig(_: UserConfig): UserConfig;
 export declare function defineConfig(_: UserConfig[]): UserConfig[];
 export declare function defineConfig(_: UserConfigFn): UserConfigFn;
@@ -281,6 +287,10 @@ export declare function enableDebug(_?: boolean | Arrayable<string>): void;
 export declare function mergeConfig(_: UserConfig, ..._: UserConfig[]): UserConfig;
 export declare function mergeConfig(_: InlineConfig, ..._: InlineConfig[]): InlineConfig;
 export declare function resolveUserConfig(_: UserConfig, _: InlineConfig, _: Set<string>, _?: ConcurrencyExecutor): Promise<ResolvedConfig[]>;
+export declare function resolveWorkspace(_: UserConfig, _: InlineConfig, _: UserConfigFnContext, _?: Set<string>, _?: WorkspaceConfigLoader): Promise<{
+  configs: UserConfig[];
+  deps: Set<string>;
+}>;
 // #endregion
 
 // #region Variables
