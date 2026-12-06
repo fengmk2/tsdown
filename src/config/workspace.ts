@@ -72,9 +72,15 @@ export async function resolveWorkspace(
   }
 
   context = { ...context, rootConfig: normalized }
+  const rootDir = path.resolve(rootCwd)
   const configs = (
     await Promise.all(
       packages.map(async (cwd) => {
+        // The root config is the base of every package config. Loading it
+        // again for the root package would merge it with itself and run each
+        // root plugin twice.
+        if (path.resolve(cwd) === rootDir) return [normalized]
+
         debug('loading workspace config %s', cwd)
         const { configs, deps: workspaceDeps } = await loadConfigFile(
           {
@@ -86,7 +92,14 @@ export async function resolveWorkspace(
           cwd,
         )
         workspaceDeps?.forEach((dep) => deps.add(dep))
-        return configs.map((config) => mergeConfig(normalized, config))
+        return configs.map((config) =>
+          // A package config without `cwd`, as with `workspace.config: false`,
+          // must not inherit the root `cwd`.
+          mergeConfig(normalized, {
+            ...config,
+            cwd: config.cwd ? path.resolve(cwd, config.cwd) : cwd,
+          }),
+        )
       }),
     )
   ).flat()

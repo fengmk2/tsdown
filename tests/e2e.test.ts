@@ -1110,6 +1110,67 @@ test('workspace option', async (context) => {
   })
 })
 
+test('workspace includes the root package', async (context) => {
+  const files = {
+    'package.json': JSON.stringify({ name: 'workspace-root' }),
+    'src/index.ts': `export default 'original'`,
+    'tsdown.config.ts': `
+      export default {
+        workspace: ['.', 'packages/*'],
+        entry: ['src/index.ts'],
+        plugins: [
+          {
+            name: 'suffix',
+            transform: (code) => code.replace('original', 'original-suffix'),
+          },
+        ],
+      }
+    `,
+    'packages/foo/src/index.ts': `export default 'original'`,
+    'packages/foo/package.json': JSON.stringify({ name: 'foo' }),
+  }
+  const { fileMap } = await testBuild({
+    context,
+    files,
+    options: { config: true, entry: undefined },
+    expectDir: '..',
+    expectPattern: '**/dist',
+  })
+  // The root config is the base of every package config, so the root package
+  // must not load it a second time and run its plugins twice.
+  expect(fileMap['dist/index.mjs']).toContain('"original-suffix"')
+  expect(fileMap['packages/foo/dist/index.mjs']).toContain('"original-suffix"')
+})
+
+test('workspace option with `config: false`', async (context) => {
+  const files = {
+    'package.json': JSON.stringify({ name: 'workspace' }),
+    'packages/foo/src/index.ts': `export default 10`,
+    'packages/foo/package.json': JSON.stringify({ name: 'foo' }),
+    'packages/bar/src/index.ts': `export default 12`,
+    'packages/bar/package.json': JSON.stringify({ name: 'bar' }),
+    'packages/bar/tsdown.config.ts': `
+      export default {
+        entry: ['src/missing.ts'],
+      }
+    `,
+  }
+  const { outputFiles } = await testBuild({
+    context,
+    files,
+    options: {
+      workspace: { include: ['packages/*'], config: false },
+      entry: ['src/index.ts'],
+    },
+    expectDir: '..',
+    expectPattern: '**/dist',
+  })
+  expect(outputFiles).toEqual([
+    'packages/bar/dist/index.mjs',
+    'packages/foo/dist/index.mjs',
+  ])
+})
+
 test('inline concurrency limits Rolldown builds', async (context) => {
   const files = {
     'package.json': JSON.stringify({ name: 'workspace-concurrency' }),
