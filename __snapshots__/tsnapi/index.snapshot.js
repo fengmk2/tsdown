@@ -8,7 +8,7 @@ export function createConcurrencyExecutor(_) {}
 export function enableDebug(_) {}
 export function mergeConfig(_, ..._) {}
 export async function resolveUserConfig(_, _, _, _) {}
-export async function resolveWorkspace(_, _, _, _, _) {}
+export async function resolveWorkspace(_, _, _, _) {}
 // #endregion
 
 // #region Variables

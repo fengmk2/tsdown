@@ -66,13 +66,21 @@ export async function loadViteConfig(
 
 const configPrefix = 'tsdown.config'
 
+/**
+ * Loads the tsdown config file. For a workspace package, `workspace` is the
+ * package directory, and the search for the file stops there. If the search
+ * finds `rootFile`, the root config file of the workspace, the package gets
+ * `[{}]` and does not load the file again.
+ */
 export async function loadConfigFile(
   inlineConfig: InlineConfig,
   context: UserConfigFnContext,
   workspace?: string,
+  rootFile?: string,
 ): Promise<{
   configs: UserConfig[]
   deps?: Set<string>
+  file?: string
 }> {
   let cwd = inlineConfig.cwd || process.cwd()
 
@@ -114,13 +122,20 @@ export async function loadConfigFile(
         { files: ['package.json'], parser },
       ]
 
-  const [result] = await createConfigCoreLoader<
+  const configLoader = createConfigCoreLoader<
     [exported: UserConfigExport, deps: Set<string>]
   >({
     sources,
     cwd,
     stopAt: workspace && path.dirname(workspace),
-  }).load(true)
+  })
+  const [found] = await configLoader.findConfigs()
+  if (found && rootFile && path.resolve(found) === path.resolve(rootFile)) {
+    debug('skip the root config file %s', found)
+    return { configs: [{}] }
+  }
+
+  const [result] = await configLoader.load()
 
   let exported: UserConfigExport = []
   let file: string | undefined
@@ -159,6 +174,7 @@ export async function loadConfigFile(
       cwd: config.cwd ? path.resolve(cwd, config.cwd) : cwd,
     })),
     deps,
+    file,
   }
 }
 

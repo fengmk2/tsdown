@@ -18,23 +18,38 @@ const DEFAULT_EXCLUDE_WORKSPACE = [
 ]
 
 /**
- * Loads the configs of one workspace package. `inlineConfig.cwd` is the
- * package directory, and `inlineConfig.config` is the `workspace.config`
- * option. A config without `cwd` builds in the package directory. Return
- * `[{}]` to build the package with the root config only, or `[]` to skip it.
+ * Loads the configs of one workspace package. The root directory is a package
+ * too when the workspace selects it. `inlineConfig.cwd` is the package
+ * directory, and `inlineConfig.config` is the `workspace.config` option.
+ *
+ * Each config merges over the root config, and a config without `cwd` builds
+ * in the package directory. Return `{ configs: [{}] }` to build the package
+ * with the root config only, as for a package that would read the root config
+ * file again. Return `{ configs: [] }` to skip the package.
  */
 export type WorkspaceConfigLoader = (
   inlineConfig: InlineConfig,
   context: UserConfigFnContext,
 ) => Awaitable<{ configs: UserConfig[]; deps?: Set<string> }>
 
-const loadPackageConfigFile: WorkspaceConfigLoader = (inlineConfig, context) =>
-  loadConfigFile(inlineConfig, context, inlineConfig.cwd)
+export interface ResolveWorkspaceOptions {
+  /**
+   * The root config file. The default loader does not load it again for the
+   * root package.
+   */
+  configFile?: string
+  /** The files that the root config depends on, for watch mode. */
+  deps?: Set<string>
+  /**
+   * Loads the configs of one package. The default loader reads the tsdown
+   * config file of the package.
+   */
+  loadConfig?: WorkspaceConfigLoader
+}
 
 /**
  * Expand the `workspace` option into one user config per package config.
- * Each package config merges over the root config. `loadConfig` reads the
- * configs of a package, and reads its tsdown config file by default.
+ * Each package config merges over the root config.
  *
  * **Internal API, not for public use**
  * @private
@@ -43,9 +58,14 @@ export async function resolveWorkspace(
   config: UserConfig,
   inlineConfig: InlineConfig,
   context: UserConfigFnContext,
-  rootDeps?: Set<string>,
-  loadConfig: WorkspaceConfigLoader = loadPackageConfigFile,
+  options: ResolveWorkspaceOptions = {},
 ): Promise<{ configs: UserConfig[]; deps: Set<string> }> {
+  const {
+    configFile,
+    deps: rootDeps,
+    loadConfig = (inlineConfig, context) =>
+      loadConfigFile(inlineConfig, context, inlineConfig.cwd, configFile),
+  } = options
   const normalized = mergeConfig(config, inlineConfig)
   const rootCwd = normalized.cwd || process.cwd()
   const deps = new Set<string>(rootDeps)
@@ -96,15 +116,9 @@ export async function resolveWorkspace(
   }
 
   context = { ...context, rootConfig: normalized }
-  const rootDir = path.resolve(rootCwd)
   const configs = (
     await Promise.all(
       packages.map(async (cwd) => {
-        // The root config is the base of every package config. Loading it
-        // again for the root package would merge it with itself and run each
-        // root plugin twice.
-        if (path.resolve(cwd) === rootDir) return [normalized]
-
         debug('loading workspace config %s', cwd)
         const { configs, deps: workspaceDeps } = await loadConfig(
           {

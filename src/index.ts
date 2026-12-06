@@ -5,6 +5,7 @@ export { resolveUserConfig } from './config/options.ts'
 export * from './config/types.ts'
 export {
   resolveWorkspace,
+  type ResolveWorkspaceOptions,
   type WorkspaceConfigLoader,
 } from './config/workspace.ts'
 export { enableDebug } from './features/debug.ts'

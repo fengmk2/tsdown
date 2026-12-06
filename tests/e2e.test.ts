@@ -1174,6 +1174,53 @@ test('workspace includes the root package', async (context) => {
   expect(fileMap['packages/foo/dist/index.mjs']).toContain('"original-suffix"')
 })
 
+test('workspace root package with its own config file', async (context) => {
+  const files = {
+    'package.json': JSON.stringify({ name: 'workspace-root' }),
+    'src/main.ts': `export default 'root'`,
+    'tsdown.workspace.ts': `
+      export default {
+        workspace: ['.', 'packages/*'],
+      }
+    `,
+    'tsdown.config.ts': `
+      export default {
+        entry: ['src/main.ts'],
+      }
+    `,
+    'packages/foo/package.json': JSON.stringify({ name: 'foo' }),
+    'packages/foo/src/main.ts': `export default 'foo'`,
+    'packages/foo/tsdown.config.ts': `
+      export default {
+        entry: ['src/main.ts'],
+      }
+    `,
+  }
+  const { testDir, outputFiles } = await testBuild({
+    context,
+    files,
+    options: { config: 'tsdown.workspace.ts', entry: undefined },
+    expectDir: '..',
+    expectPattern: '**/dist',
+  })
+  expect(outputFiles).toEqual(['dist/main.mjs', 'packages/foo/dist/main.mjs'])
+
+  const { deps } = await resolveConfig({
+    config: path.join(testDir, 'tsdown.workspace.ts'),
+    logLevel: 'silent',
+  })
+  const relativeDeps = [...deps].map((dep) =>
+    slash(path.relative(testDir, dep)),
+  )
+  expect(relativeDeps).toEqual(
+    expect.arrayContaining([
+      'tsdown.workspace.ts',
+      'tsdown.config.ts',
+      'packages/foo/tsdown.config.ts',
+    ]),
+  )
+})
+
 test('workspace option with `config: false`', async (context) => {
   const files = {
     'package.json': JSON.stringify({ name: 'workspace' }),
@@ -1225,20 +1272,23 @@ test('workspace with a custom package config loader', async (context) => {
     },
     {},
     { ci: false, watch },
-    new Set(['root.config.ts']),
-    (inlineConfig) => {
-      const cwd = relative(inlineConfig.cwd)
-      loaded.push(cwd)
-      if (cwd === 'packages/bar') return { configs: [] }
-      return {
-        configs: [{ entry: ['src/main.ts'] }],
-        deps: new Set([`${cwd}/package.config.ts`]),
-      }
+    {
+      deps: new Set(['root.config.ts']),
+      loadConfig(inlineConfig) {
+        const cwd = relative(inlineConfig.cwd)
+        loaded.push(cwd)
+        // The root directory has no config of its own: use the root config.
+        if (cwd === '') return { configs: [{}] }
+        if (cwd === 'packages/bar') return { configs: [] }
+        return {
+          configs: [{ entry: ['src/main.ts'] }],
+          deps: new Set([`${cwd}/package.config.ts`]),
+        }
+      },
     },
   )
 
-  // The root package uses the root config and does not call the loader.
-  expect(loaded.toSorted()).toEqual(['packages/bar', 'packages/foo'])
+  expect(loaded.toSorted()).toEqual(['', 'packages/bar', 'packages/foo'])
   const resolved = configs
     .map((config) => [relative(config.cwd), config.entry])
     .toSorted()

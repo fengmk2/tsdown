@@ -99,6 +99,11 @@ export interface ResolvedDepsConfig extends Pick<DepsConfig, "neverBundle" | "re
   onlyImport?: Array<string | RegExp>;
   dts: Pick<ResolvedDepsConfig, "alwaysBundle" | "neverBundle">;
 }
+export interface ResolveWorkspaceOptions {
+  configFile?: string;
+  deps?: Set<string>;
+  loadConfig?: WorkspaceConfigLoader;
+}
 export interface RolldownContext {
   buildOptions: BuildOptions;
 }
@@ -287,7 +292,7 @@ export declare function enableDebug(_?: boolean | Arrayable<string>): void;
 export declare function mergeConfig(_: UserConfig, ..._: UserConfig[]): UserConfig;
 export declare function mergeConfig(_: InlineConfig, ..._: InlineConfig[]): InlineConfig;
 export declare function resolveUserConfig(_: UserConfig, _: InlineConfig, _: Set<string>, _?: ConcurrencyExecutor): Promise<ResolvedConfig[]>;
-export declare function resolveWorkspace(_: UserConfig, _: InlineConfig, _: UserConfigFnContext, _?: Set<string>, _?: WorkspaceConfigLoader): Promise<{
+export declare function resolveWorkspace(_: UserConfig, _: InlineConfig, _: UserConfigFnContext, _?: ResolveWorkspaceOptions): Promise<{
   configs: UserConfig[];
   deps: Set<string>;
 }>;
